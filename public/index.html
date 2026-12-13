@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShipDate — Will it ship on time?</title>
+<meta name="description" content="ShipDate turns optimistic / likely / pessimistic task estimates into an honest probability of hitting your deadline, using Monte Carlo simulation.">
+<style>
+  :root{
+    --paper:#f7f3ea; --card:#fffdf7; --ink:#1c2430; --muted:#6b7280;
+    --teal:#0f766e; --teal-soft:#ccfbf1; --amber:#d97706; --red:#b91c1c;
+    --line:#e5ddcb; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+    font-family:ui-sans-system,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;}
+  header{max-width:1180px;margin:0 auto;padding:34px 20px 6px}
+  .kicker{letter-spacing:.22em;font-size:11px;font-weight:700;color:var(--teal);text-transform:uppercase}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(34px,5vw,54px);margin:6px 0 4px;font-weight:600}
+  h1 .ship{color:var(--teal)}
+  .tagline{color:var(--muted);font-size:16px;max-width:640px;line-height:1.5;margin:0}
+  main{max-width:1180px;margin:0 auto;padding:18px 20px 40px;
+    display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:20px;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px;box-shadow:0 1px 3px rgba(28,36,48,.05)}
+  .card h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+  label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px;font-weight:600}
+  input[type=text],input[type=date],input[type=number],select{
+    border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;background:#fff;color:var(--ink)}
+  input:focus,select:focus{outline:2px solid var(--teal-soft);border-color:var(--teal)}
+  .presets{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:999px;
+    padding:7px 14px;font-size:13px;font-weight:600;color:var(--ink)}
+  button:hover{border-color:var(--teal);color:var(--teal)}
+  button.primary{background:var(--teal);color:#fff;border-color:var(--teal)}
+  button.primary:hover{background:#115e59;color:#fff}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+    text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+  td{padding:8px 6px;border-bottom:1px solid #f0e9d8;vertical-align:middle}
+  td input[type=text]{width:100%;min-width:110px}
+  td input[type=number]{width:58px}
+  .est{display:flex;gap:4px;align-items:center}
+  .est span{color:var(--muted);font-size:11px}
+  .critbar{height:6px;background:#efe9d8;border-radius:99px;overflow:hidden;min-width:64px}
+  .critbar i{display:block;height:100%;background:var(--amber);border-radius:99px}
+  .del{border:none;background:none;color:var(--muted);font-size:16px;padding:2px 6px}
+  .del:hover{color:var(--red)}
+  .sticky{position:sticky;top:16px}
+  .bigprob{font-family:Georgia,serif;font-size:76px;line-height:1;font-weight:600}
+  .bigprob small{font-size:30px;color:var(--muted)}
+  .verdict{font-size:16px;line-height:1.55;margin:10px 0 4px}
+  .verdict b{color:var(--teal)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+  .stat{background:#fbf7ec;border:1px solid var(--line);border-radius:10px;padding:10px}
+  .stat .v{font-size:18px;font-weight:700}
+  .stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
+  canvas{width:100%;height:190px;display:block}
+  .cutlist{list-style:none;margin:8px 0 0;padding:0}
+  .cutlist li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f0e9d8;font-size:14px}
+  .gain{font-weight:700;color:var(--teal);white-space:nowrap}
+  .gain.zero{color:var(--muted);font-weight:400}
+  .note{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:14px}
+  .err{color:var(--red);font-size:13px;margin-top:8px;min-height:16px}
+  footer{max-width:1180px;margin:0 auto;padding:0 20px 34px;color:var(--muted);font-size:12.5px;line-height:1.6}
+  .must{font-size:11px;color:var(--muted);white-space:nowrap}
+  .must input{vertical-align:-2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">ShipDate · 交期概率機</div>
+  <h1>Will it <span class="ship">ship</span> on time?</h1>
+  <p class="tagline">Estimates lie politely: “three days” becomes a week. ShipDate takes your optimistic,
+  likely and pessimistic guesses for each task and simulates the project 8,000 times —
+  so you get an honest probability, not a hopeful date.</p>
+</header>
+
+<main>
+  <section class="card" aria-label="Project plan">
+    <h2>1 · Your plan</h2>
+    <div class="row">
+      <div style="flex:1;min-width:180px">
+        <label for="projName">Project</label>
+        <input type="text" id="projName" value="Website launch" style="width:100%">
+      </div>
+      <div>
+        <label for="startDate">Start</label>
+        <input type="date" id="startDate">
+      </div>
+      <div>
+        <label for="deadline">Deadline</label>
+        <input type="date" id="deadline">
+      </div>
+    </div>
+    <div class="presets" role="group" aria-label="Presets">
+      <button data-preset="website">Website launch</button>
+      <button data-preset="renovation">Home renovation</button>
+      <button data-preset="paper">Research paper</button>
+      <button data-preset="event">Community event</button>
+    </div>
+
+    <table aria-label="Tasks">
+      <thead><tr>
+        <th>Task</th><th>Optimistic / Likely / Pessimistic (days)</th>
+        <th>After</th><th>On critical path</th><th></th>
+      </tr></thead>
+      <tbody id="taskBody"></tbody>
+    </table>
+    <div class="err" id="err"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="addTask">+ Add task</button>
+      <button id="copySummary">Copy summary</button>
+      <button id="shareLink">Copy share link</button>
+    </div>
+    <p class="note">Tick <b>must</b> for tasks that cannot be cut. “After” means the task cannot
+    start until that one finishes; tasks with no predecessor run in parallel. Estimates are
+    calendar days of elapsed time, not effort.</p>
+  </section>
+
+  <section class="card sticky" aria-label="Result">
+    <h2>2 · The honest answer</h2>
+    <div class="bigprob"><span id="prob">–</span><small>%</small></div>
+    <p class="verdict" id="verdict">Simulating…</p>
+    <div class="stats">
+      <div class="stat"><div class="v" id="p50">–</div><div class="k">50% finish by</div></div>
+      <div class="stat"><div class="v" id="p80">–</div><div class="k">80% finish by</div></div>
+      <div class="stat"><div class="v" id="p95">–</div><div class="k">95% finish by</div></div>
+    </div>
+    <canvas id="hist" width="900" height="380" aria-label="Finish date distribution chart"></canvas>
+    <h2 style="margin-top:18px">If you must hit the date, cut here</h2>
+    <ul class="cutlist" id="cutList"></ul>
+    <p class="note">Method: each task duration is sampled from a triangular distribution
+    (optimistic–likely–pessimistic); the project finish is the longest dependency chain.
+    8,000 runs, fixed seed, so the numbers only move when your plan does.
+    A probability is only as honest as the estimates you feed it — ShipDate shows ranges,
+    never a single promised date.</p>
+  </section>
+</main>
+
+<footer>ShipDate — built for the AWS Amplify “Amplify Your Ideas” hackathon (workplace efficiency).
+Runs entirely in your browser; no data leaves this page.</footer>
+
+<script>
+"use strict";
+/*CORE_START*/
+function mulberry32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;
+  let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;}}
+function sampleTriangular(rng,o,m,p){
+  if(p<=o)return o;
+  const u=rng(),c=(m-o)/(p-o);
+  return u<c? o+Math.sqrt(u*(p-o)*(m-o)) : p-Math.sqrt((1-u)*(p-o)*(p-m));
+}
+function topoOrder(tasks){
+  const byId=new Map(tasks.map(t=>[t.id,t])),order=[],state=new Map();
+  function visit(t){
+    const s=state.get(t.id); if(s===2)return true; if(s===1)return false;
+    state.set(t.id,1);
+    if(t.after!=null){const pre=byId.get(t.after); if(pre&&!visit(pre))return false;}
+    state.set(t.id,2); order.push(t); return true;
+  }
+  for(const t of tasks) if(!visit(t)) return null;
+  return order;
+}
+function simulate(tasks,runs,seed,cutId){
+  const order=topoOrder(tasks); if(!order) return null;
+  const rng=mulberry32(seed),finishes=[],crit=new Map(tasks.map(t=>[t.id,0]));
+  for(let r=0;r<runs;r++){
+    const finish=new Map(),pred=new Map(); let best=null,bestT=-1;
+    for(const t of order){
+      const dur=(cutId===t.id)?0:sampleTriangular(rng,t.o,t.m,t.p);
+      const start=(t.after!=null&&finish.has(t.after))?finish.get(t.after):0;
+      const f=start+dur; finish.set(t.id,f); pred.set(t.id,t.after);
+      if(f>bestT){bestT=f;best=t.id;}
+    }
+    finishes.push(bestT);
+    let cur=best; while(cur!=null){crit.set(cur,crit.get(cur)+1);cur=pred.get(cur);}
+  }
+  finishes.sort((a,b)=>a-b);
+  const pct=q=>finishes[Math.min(finishes.length-1,Math.floor(q*finishes.length))];
+  return {finishes,p50:pct(.5),p80:pct(.8),p95:pct(.95),
+    mean:finishes.reduce((a,b)=>a+b,0)/finishes.length,
+    criticality:Object.fromEntries([...crit].map(([k,v])=>[k,v/runs])),
+    probBy:d=>finishes.filter(f=>f<=d).length/finishes.length};
+}
+/*CORE_END*/
+
+const PRESETS={
+  website:{name:"Website launch",days:21,tasks:[
+    ["Design mockups",3,5,9,null,true],["Copywriting",2,4,7,null,false],
+    ["Build pages",4,7,12,0,true],["CMS setup",1,3,6,0,false],
+    ["Content migration",2,3,6,1,false],["QA & fixes",2,4,8,2,true],
+    ["Launch & announce",1,1,2,5,true]]},
+  renovation:{name:"Home renovation",days:45,tasks:[
+    ["Demolition",2,3,5,null,true],["Plumbing",3,5,10,0,true],
+    ["Electrical",2,4,8,0,true],["Tiling",4,6,11,1,false],
+    ["Painting",3,5,8,3,false],["Fixtures & fittings",2,4,7,4,false],
+    ["Deep clean & move in",1,2,3,5,true]]},
+  paper:{name:"Research paper",days:30,tasks:[
+    ["Literature review",4,7,12,null,true],["Data collection",5,9,16,null,true],
+    ["Analysis",3,6,11,1,true],["First draft",4,7,12,2,true],
+    ["Figures & tables",1,3,5,2,false],["Revision",2,4,7,3,true],
+    ["Submit",1,1,2,5,true]]},
+  event:{name:"Community event",days:28,tasks:[
+    ["Venue booking",2,4,9,null,true],["Speaker invites",3,7,14,null,false],
+    ["Promo & tickets",4,7,12,0,false],["Sponsors",4,9,18,null,false],
+    ["Programme & AV",2,4,7,1,false],["Rehearsal",1,2,4,4,true],
+    ["Event day",1,1,1,5,true]]}
+};
+let nextId=1,tasks=[];
+const $=id=>document.getElementById(id);
+function fmtDate(d){return d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});}
+function addDays(base,n){const d=new Date(base);d.setDate(d.getDate()+Math.round(n));return d;}
+function loadPreset(key){
+  const p=PRESETS[key]; tasks=[]; nextId=1;
+  const ids=p.tasks.map(()=>nextId++);
+  p.tasks.forEach((t,i)=>tasks.push({id:ids[i],name:t[0],o:t[1],m:t[2],p:t[3],
+    after:t[4]==null?null:ids[t[4]],must:t[5]}));
+  $("projName").value=p.name;
+  const today=new Date(); today.setHours(0,0,0,0);
+  $("startDate").value=today.toISOString().slice(0,10);
+  $("deadline").value=addDays(today,p.days).toISOString().slice(0,10);
+  renderTasks(); run();
+}
+function renderTasks(){
+  const body=$("taskBody"); body.innerHTML="";
+  for(const t of tasks){
+    const tr=document.createElement("tr");
+    const opts=['<option value="">— start —</option>'].concat(
+      tasks.filter(x=>x.id!==t.id).map(x=>
+        `<option value="${x.id}"${x.id===t.after?" selected":""}>${x.name}</option>`)).join("");
+    tr.innerHTML=`
+      <td><input type="text" value="${t.name.replace(/"/g,"&quot;")}" data-f="name" aria-label="Task name">
+          <div class="must"><label><input type="checkbox" data-f="must"${t.must?" checked":""}> must keep</label></div></td>
+      <td><div class="est">
+        <input type="number" min="0" step="0.5" value="${t.o}" data-f="o" aria-label="Optimistic days"><span>/</span>
+        <input type="number" min="0" step="0.5" value="${t.m}" data-f="m" aria-label="Likely days"><span>/</span>
+        <input type="number" min="0" step="0.5" value="${t.p}" data-f="p" aria-label="Pessimistic days">
+      </div></td>
+      <td><select data-f="after" aria-label="Depends on">${opts}</select></td>
+      <td><div class="critbar"><i id="crit-${t.id}" style="width:0%"></i></div>
+          <span class="must" id="critv-${t.id}"></span></td>
+      <td><button class="del" title="Remove task" aria-label="Remove ${t.name}">×</button></td>`;
+    tr.querySelectorAll("[data-f]").forEach(el=>{
+      el.addEventListener("input",()=>{
+        const f=el.dataset.f;
+        if(f==="name"){t.name=el.value;}
+        else if(f==="must"){t.must=el.checked;}
+        else if(f==="after"){t.after=el.value===""?null:+el.value;}
+        else{t[f]=Math.max(0,+el.value||0);}
+        if(f==="name")renderTasks();
+        schedule();
+      });
+    });
+    tr.querySelector(".del").addEventListener("click",()=>{
+      tasks=tasks.filter(x=>x.id!==t.id);
+      tasks.forEach(x=>{if(x.after===t.id)x.after=null;});
+      renderTasks(); run();
+    });
+    body.appendChild(tr);
+  }
+}
+let timer=null;
+function schedule(){clearTimeout(timer);timer=setTimeout(run,120);}
+function run(){
+  const err=$("err"); err.textContent="";
+  for(const t of tasks){ // keep estimates ordered, visibly
+    t.o=Math.min(t.o,t.m); t.p=Math.max(t.p,t.m);
+  }
+  const start=new Date($("startDate").value),dead=new Date($("deadline").value);
+  if(isNaN(start)||isNaN(dead)){err.textContent="Pick a start date and a deadline.";return;}
+  const budget=(dead-start)/86400000;
+  if(budget<0){err.textContent="Deadline is before the start date.";return;}
+  if(!tasks.length){err.textContent="Add at least one task.";return;}
+  const sim=simulate(tasks,8000,42,null);
+  if(!sim){err.textContent="Those dependencies form a loop — a task cannot wait on itself, even indirectly.";return;}
+  const prob=sim.probBy(budget);
+  $("prob").textContent=Math.round(prob*100);
+  $("prob").style.color=prob>=.8?"var(--teal)":prob>=.5?"var(--amber)":"var(--red)";
+  const name=$("projName").value||"This project";
+  $("verdict").innerHTML=prob>=.8
+    ? `<b>${name}</b> is likely to ship by <b>${fmtDate(dead)}</b>. Keep the buffer — do not spend it yet.`
+    : prob>=.5
+    ? `<b>${name}</b> could ship by <b>${fmtDate(dead)}</b>, but it is closer to a coin flip than a plan.`
+    : `<b>${name}</b> probably misses <b>${fmtDate(dead)}</b>. Cut scope or move the date — hoping is not a strategy.`;
+  $("p50").textContent=fmtDate(addDays(start,sim.p50));
+  $("p80").textContent=fmtDate(addDays(start,sim.p80));
+  $("p95").textContent=fmtDate(addDays(start,sim.p95));
+  for(const t of tasks){
+    const c=sim.criticality[t.id]||0,bar=$("crit-"+t.id),val=$("critv-"+t.id);
+    if(bar)bar.style.width=Math.round(c*100)+"%";
+    if(val)val.textContent=Math.round(c*100)+"% of runs";
+  }
+  drawHist(sim,budget,start);
+  // Cut analysis: optional tasks only, same seed for a fair comparison
+  const cuts=tasks.filter(t=>!t.must).map(t=>{
+    const s=simulate(tasks,4000,42,t.id);
+    return {name:t.name,gain:s?s.probBy(budget)-prob:0};
+  }).sort((a,b)=>b.gain-a.gain);
+  $("cutList").innerHTML=cuts.length?cuts.map(c=>
+    `<li><span>Cut “${c.name}”</span><span class="gain${c.gain<.005?" zero":""}">${
+      c.gain<.005?"no real gain":"+"+Math.round(c.gain*100)+" pts → "+Math.round((prob+c.gain)*100)+"%"}</span></li>`).join("")
+    :`<li><span>Every task is marked must-keep.</span><span class="gain zero">nothing to cut</span></li>`;
+  window._summary=`${name}: ${Math.round(prob*100)}% chance to ship by ${fmtDate(dead)} `+
+    `(50% by ${fmtDate(addDays(start,sim.p50))}, 80% by ${fmtDate(addDays(start,sim.p80))}). `+
+    `Simulated with ShipDate from optimistic/likely/pessimistic estimates.`;
+}
+function drawHist(sim,budget,start){
+  const cv=$("hist"),ctx=cv.getContext("2d"),W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const f=sim.finishes,lo=Math.floor(f[0]),hi=Math.ceil(f[f.length-1]);
+  const bins=new Array(Math.max(8,hi-lo+1)).fill(0);
+  f.forEach(v=>bins[Math.min(bins.length-1,Math.floor(v-lo))]++);
+  const max=Math.max(...bins),pad=34,bw=(W-pad*2)/bins.length;
+  bins.forEach((n,i)=>{
+    const h=(H-70)*(n/max),x=pad+i*bw;
+    ctx.fillStyle=(lo+i)<=budget?"#0f766e":"#e0a458";
+    ctx.beginPath();ctx.roundRect(x+1,H-40-h,bw-2,h,3);ctx.fill();
+  });
+  const dx=pad+((budget-lo)/(bins.length))* (W-pad*2);
+  if(dx>pad&&dx<W-pad){
+    ctx.strokeStyle="#b91c1c";ctx.lineWidth=2.5;ctx.setLineDash([6,5]);
+    ctx.beginPath();ctx.moveTo(dx,18);ctx.lineTo(dx,H-40);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle="#b91c1c";ctx.font="700 21px sans-serif";ctx.textAlign="center";
+    ctx.fillText("deadline",dx,14+6);
+  }
+  ctx.fillStyle="#6b7280";ctx.font="19px sans-serif";
+  ctx.textAlign="left";ctx.fillText(fmtDate(addDays(start,lo)),pad,H-12);
+  ctx.textAlign="right";ctx.fillText(fmtDate(addDays(start,hi)),W-pad,H-12);
+  ctx.textAlign="center";ctx.fillText("finish date →",W/2,H-12);
+}
+document.querySelectorAll("[data-preset]").forEach(b=>
+  b.addEventListener("click",()=>loadPreset(b.dataset.preset)));
+$("addTask").addEventListener("click",()=>{
+  tasks.push({id:nextId++,name:"New task",o:1,m:2,p:4,after:null,must:false});
+  renderTasks();run();
+});
+$("copySummary").addEventListener("click",async e=>{
+  try{await navigator.clipboard.writeText(window._summary||"");
+    e.target.textContent="Copied ✓";setTimeout(()=>e.target.textContent="Copy summary",1600);}
+  catch(_){e.target.textContent="Copy failed";}
+});
+["projName","startDate","deadline"].forEach(id=>$(id).addEventListener("input",schedule));
+function stateJSON(){return JSON.stringify({name:$("projName").value,
+  start:$("startDate").value,deadline:$("deadline").value,tasks});}
+function applyState(s){
+  tasks=s.tasks; nextId=Math.max(0,...tasks.map(t=>t.id))+1;
+  $("projName").value=s.name||"My project";
+  $("startDate").value=s.start; $("deadline").value=s.deadline;
+  renderTasks(); run();
+}
+const _run=run;
+run=function(){_run(); try{localStorage.setItem("shipdate",stateJSON());}catch(_){}};
+$("shareLink").addEventListener("click",async e=>{
+  const url=location.origin+location.pathname+"#s="+
+    btoa(unescape(encodeURIComponent(stateJSON())));
+  try{await navigator.clipboard.writeText(url);
+    e.target.textContent="Link copied ✓";
+    setTimeout(()=>e.target.textContent="Copy share link",1600);}
+  catch(_){e.target.textContent="Copy failed";}
+});
+(function init(){
+  if(location.hash.startsWith("#s=")){
+    try{applyState(JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(3))))));return;}
+    catch(_){}
+  }
+  try{const saved=localStorage.getItem("shipdate");
+    if(saved){applyState(JSON.parse(saved));return;}}catch(_){}
+  loadPreset("website");
+})();
+</script>
+</body>
+</html>
