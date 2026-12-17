@@ -87,9 +87,32 @@ log: record what you estimated, then what actually happened, so the app can
 show you your personal optimism factor. That last one is the feature I most
 want to use myself.
 
+## Evidence, not vibes
+
+The simulation core is covered by automated tests: dependency chains,
+parallel tasks taking the maximum, cycle detection, the triangular mean
+matching (optimistic + likely + pessimistic) / 3, cut analysis keeping the
+dependency chain intact, and fixed-seed reproducibility. The default
+Website launch preset (21-day budget) computes 75% on time, P50 19.3 days,
+P80 21.5, P95 23.5 — the same numbers on desktop and mobile, verified by
+screenshot QA with a clean console. After the page loads, running the
+simulation makes zero network requests: your plan never leaves your
+browser. The Amplify skill proof lives in the repo at
+`.agents/skills/aws-amplify/` with `skills-lock.json` recording the source
+(aws/agent-toolkit-for-aws) and commit.
+
 ## What it costs to run
 
 Zero. ShipDate is static hosting on the AWS Amplify free tier, and all
 8,000 simulations run in the visitor's browser. There is no database, no
 API, and nothing to scale. The most expensive part of this project was
 deciding what not to build.
+
+## Links
+
+- Live app: *(Amplify URL to be inserted)*
+- Code: https://github.com/Kylevisleng/shipdate
+- Demo video: *(link to be inserted)*
+
+Category: Workplace efficiency (#workplace-efficiency). Built for the AWS
+Amplify Your Ideas competition. #AWSAmplifyCompetition
